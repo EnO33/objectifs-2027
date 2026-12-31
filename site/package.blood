@@ -1,0 +1,14 @@
+/// Static site builder: renders the page around the `objectifs` island and writes the
+/// files to publish (HTML, CSS, the island's WebAssembly, and the blood-web runtime).
+Package {
+    name: "objectifs.site"
+    src: "."
+    entry: "objectifs.site.main"
+    // .Env reads the command-line arguments (output directory and base path).
+    caps: [.Fs, .Stdio, .Env]
+    deps: [
+        Dep { name: "objectifs" }
+        Dep { name: "web", source: .Git { url: "https://github.com/anomalyco/blood-web.git", rev: "98c9d05c78384852852ad37d87c95b8115143d75", path: "pkg/web" } }
+        Dep { name: "web.build", source: .Git { url: "https://github.com/anomalyco/blood-web.git", rev: "98c9d05c78384852852ad37d87c95b8115143d75", path: "pkg/web/build" }, caps: [.Fs, .Stdio] }
+    ]
+}
