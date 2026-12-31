@@ -1,0 +1,15 @@
+/// Local save format: the goal list is kept on the device as one JSON array in `localStorage`.
+namespace objectifs
+
+/// Where the list is saved. The suffix names the format: change it if `Goal`'s JSON changes.
+pub const STORAGE_KEY: str = "objectifs-2027.goals.v1"
+
+pub fn Goals.to_json(g: Goals) -> str {
+    std.json.encode(g.items)
+}
+
+/// Reads a list written by `Goals.to_json`, or `Error.CorruptSave` if `raw` is not one.
+pub fn Goals.from_json(raw: str) -> Goals fails { Error } {
+    let items = std.json.decode<Vec<Goal>>(raw) catch { std.json.Bad { .. } => fail .CorruptSave }
+    Goals.from_vec(move items)?
+}

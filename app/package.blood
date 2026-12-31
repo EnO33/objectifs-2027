@@ -1,0 +1,8 @@
+/// Pure "Objectifs 2027" app: the goal list and its save format.
+/// `caps: []` and no `ffi`, so the same code can run at build time and in the browser.
+Package {
+    name: "objectifs"
+    src: "."
+    caps: []
+    test_caps: []
+}
