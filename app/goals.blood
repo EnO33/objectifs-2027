@@ -18,6 +18,8 @@ pub enum Error {
     UnknownGoal(u64)
     /// The list saved on this device could not be read back.
     CorruptSave
+    /// The saved list has not been read back yet, so a change now could overwrite it.
+    StillLoading
 }
 
 /// The message shown to the person using the app.
@@ -26,6 +28,7 @@ pub fn Error.message(e: Error) -> str {
         .BlankTitle => "Écris d'abord ton objectif.",
         .UnknownGoal(_) => "Cet objectif n'existe plus.",
         .CorruptSave => "La sauvegarde de cet appareil est illisible : la liste repart de zéro.",
+        .StillLoading => "La liste est encore en cours de chargement.",
     }
 }
 

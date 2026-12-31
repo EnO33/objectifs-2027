@@ -1,0 +1,112 @@
+/// Tests for the island: restore, the form, the list, the progress counter, and saving.
+namespace objectifs
+
+priv const SAVED: str = "[{\"id\":1,\"title\":\"Lire douze livres\",\"done\":true},{\"id\":2,\"title\":\"Courir\",\"done\":false}]"
+
+/// An app whose saved list was read back (`saved` is what the device returned).
+priv fn restored(move saved: Option<str>) -> web.TestApp<State, Msg> fails { NotFound } {
+    let t = web.TestApp.new(app(), ())?
+    t.send(.Restored(move saved))
+    t
+}
+
+/// Runs `msg` through `on` and returns how many browser commands it queued.
+priv fn queued(mut s: State, move msg: Msg) -> u64 {
+    let c = web.Cmds.new<Msg>()
+    on(mut s, move msg, mut c)
+    c.host_count()
+}
+
+test "the static page shows a disabled form until the saved list is read" {
+    let t = web.TestApp.new(app(), ())?
+    let html = t.render_html()
+    assert html.contains("Chargement…")
+    assert html.contains("disabled")
+}
+
+test "nothing changes or is saved before the saved list is read" {
+    let s = State {}
+    assert queued(mut s, .Add(web.Form.from_urlencoded("title=Lire"))) == 0u64
+    assert s.goals.len() == 0u64
+    assert s.problem == .Some(.StillLoading)
+}
+
+test "mounting asks the device for the saved list" {
+    let s = State {}
+    let c = web.Cmds.new<Msg>()
+    on_mount(mut s, web.Env {}, mut c)
+    assert c.host_count() == 1u64
+}
+
+test "a first visit starts with an empty, usable list" {
+    let t = restored(.None)?
+    let html = t.render_html()
+    assert t.state().ready
+    assert html.contains("Aucun objectif pour l&#39;instant")
+    assert html.contains("<p class=\"empty\">")
+    assert !html.contains("disabled")
+}
+
+test "the saved list is restored with its progress" {
+    let t = restored(.Some(SAVED))?
+    let html = t.render_html()
+    assert t.state().goals.len() == 2u64
+    assert html.contains("1 sur 2 atteint")
+    assert html.contains("Lire douze livres")
+    assert html.contains("goal is-done")
+}
+
+test "an unreadable save is reported and the list starts empty" {
+    let t = restored(.Some("not json"))?
+    assert t.state().ready
+    assert t.state().problem == .Some(.CorruptSave)
+    assert t.state().goals.len() == 0u64
+    assert t.render_html().contains("illisible")
+}
+
+test "submitting the form adds a goal and clears the field" {
+    let t = restored(.None)?
+    assert t.input("add/title", "Apprendre l'italien")
+    assert t.state().draft == "Apprendre l'italien"
+    assert t.submit("add", [("title", "Apprendre l'italien")])
+    assert t.state().goals.items()[0u64].title == "Apprendre l'italien"
+    assert t.state().draft.is_empty()
+    assert t.render_html().contains("0 sur 1 atteint")
+}
+
+test "a blank title is refused with a hint that the next action clears" {
+    let t = restored(.None)?
+    assert t.submit("add", [("title", "   ")])
+    assert t.state().problem == .Some(.BlankTitle)
+    assert t.render_html().contains("Écris d")
+    assert t.input("add/title", "L")
+    assert t.state().problem.is_none()
+}
+
+test "checking and removing goals updates the progress" {
+    let t = restored(.Some(SAVED))?
+    assert t.toggle("goal-2/done", true)
+    assert t.render_html().contains("2 sur 2 : tout est atteint !")
+    assert t.click("goal-1/remove")
+    assert t.state().goals.len() == 1u64
+    assert t.render_html().contains("1 sur 1 : tout est atteint !")
+}
+
+test "only changes to the list are saved" {
+    let s = State {}
+    assert queued(mut s, .Restored(.Some(SAVED))) == 0u64
+    assert queued(mut s, .Draft("Méditer")) == 0u64
+    assert queued(mut s, .Add(web.Form.new())) == 1u64
+    assert queued(mut s, .Toggle(3u64)) == 1u64
+    assert queued(mut s, .Remove(1u64)) == 1u64
+    assert queued(mut s, .Remove(1u64)) == 0u64
+    assert s.problem == .Some(.UnknownGoal(1u64))
+}
+
+test "progress_label counts in French" {
+    assert progress_label(0u64, 0u64) == "Aucun objectif pour l'instant"
+    assert progress_label(0u64, 3u64) == "0 sur 3 atteint"
+    assert progress_label(1u64, 3u64) == "1 sur 3 atteint"
+    assert progress_label(2u64, 3u64) == "2 sur 3 atteints"
+    assert progress_label(3u64, 3u64) == "3 sur 3 : tout est atteint !"
+}
