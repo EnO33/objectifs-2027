@@ -1,0 +1,12 @@
+/// WebAssembly entry for the `objectifs` island. It lives in its own package so that
+/// `objectifs` itself stays free of `ffi` and can also render the static page.
+Package {
+    name: "objectifs.wasm"
+    src: "."
+    caps: []
+    ffi: Ffi { symbols: ["bw_call"] }
+    deps: [
+        Dep { name: "objectifs" }
+        Dep { name: "web", source: .Git { url: "https://github.com/anomalyco/blood-web.git", rev: "98c9d05c78384852852ad37d87c95b8115143d75", path: "pkg/web" } }
+    ]
+}

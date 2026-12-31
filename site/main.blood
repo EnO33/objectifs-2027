@@ -1,0 +1,64 @@
+/// Builds the static "Objectifs 2027" site: one page that mounts the `objectifs` island.
+///
+/// `./build.sh` runs it. By hand, from the repository root, once the island is compiled to
+/// `target/objectifs.wasm`:
+///   blood run objectifs.site.main -- [out_dir] [base_path]
+/// `out_dir` defaults to `dist`. `base_path` is the path the site is served under
+/// (`/objectifs-2027` on GitHub Pages) and is empty when it is served from the root of a host.
+namespace objectifs.site
+
+priv const STYLES_FILE: str = "site/styles.css"
+priv const ISLAND_FILE: str = "target/objectifs.wasm"
+priv const PUBLIC_DIR: str = "site/public"
+
+priv fn build(out_dir: str, base_path: str) -> web.build.Report needs { std.sys.Fs } fails { std.sys.IoError } {
+    let site = web.build.Site.for_subpath(out_dir, base_path)
+    site.clean = true
+    site.public_dir = PUBLIC_DIR
+    // A personal page: keep it out of search engines, and publish no sitemap for it.
+    site.emit_sitemap = false
+    // The output directory is published as is, so it must not hold the builder's own records.
+    site.prune = false
+
+    let styles_url = site.add_asset("styles.css", STYLES_FILE)?
+    let island_url = site.add_asset("objectifs.wasm", ISLAND_FILE)?
+    let head = web.Head {
+        title: "Objectifs 2027",
+        description: "Ma liste d'objectifs pour 2027, enregistrée sur cet appareil.",
+        lang: "fr",
+        viewport: "width=device-width, initial-scale=1, viewport-fit=cover",
+        color_scheme: "dark",
+        theme_color: "#0f1115",
+        icons: web.Icons { svg: site.url("/favicon.svg") },
+        styles: [styles_url],
+        preload: island_url,
+        noindex: true,
+    }
+    site.add_page("/", head) { v =>
+        v.mount(objectifs.app(), src: island_url)
+        v.el("noscript") { v =>
+            v.cls_text("p", "notice", "Cette page a besoin de JavaScript et de WebAssembly pour fonctionner.")
+        }
+    }
+    site.build()?
+}
+
+priv fn run() -> () needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { std.sys.IoError } {
+    let args = std.os.args()
+    let out_dir = if args.len() > 0u64 { args[0u64].clone() } else { "dist" }
+    let base_path = if args.len() > 1u64 { args[1u64].clone() } else { "" }
+    let report = build(out_dir, base_path)?
+    std.sys.Stdio.write_out(report.format_table())?
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        match try run() {
+            .Ok(_) => 0u8,
+            .Err(e) => {
+                std.sys.Stdio.eprintln("site build failed: ${e}")
+                1u8
+            },
+        }
+    }
+}
