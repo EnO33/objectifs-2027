@@ -1,0 +1,77 @@
+/// Tests for the goal list model and its local save format.
+namespace objectifs
+
+priv fn sample() -> Goals fails { Error } {
+    let goals = Goals {}
+    let _ = goals.add("Courir un semi-marathon")?
+    let _ = goals.add("Lire douze livres")?
+    let _ = goals.add("Apprendre l'italien")?
+    goals
+}
+
+test "add trims the title and numbers goals in order" {
+    let goals = Goals {}
+    assert goals.add("  Courir un semi-marathon ")? == 1u64
+    assert goals.add("Lire douze livres")? == 2u64
+    assert goals.len() == 2u64
+    assert goals.items()[0u64] == Goal { id: 1u64, title: "Courir un semi-marathon", done: false }
+}
+
+test "add refuses a blank title and leaves the list unchanged" {
+    let goals = Goals {}
+    assert (try goals.add(" \t ")) is .Err(.BlankTitle)
+    assert goals.len() == 0u64
+}
+
+test "toggle checks a goal, then reopens it" {
+    let goals = sample()?
+    goals.toggle(2u64)?
+    assert goals.items()[1u64].done
+    assert goals.done_count() == 1u64
+    goals.toggle(2u64)?
+    assert goals.done_count() == 0u64
+}
+
+test "remove keeps the other goals and never reuses an id" {
+    let goals = sample()?
+    goals.remove(3u64)?
+    assert goals.len() == 2u64
+    assert goals.add("Dormir huit heures")? == 4u64
+}
+
+test "toggle and remove report an unknown goal" {
+    let goals = sample()?
+    assert (try goals.toggle(9u64)) is .Err(.UnknownGoal(9u64))
+    assert (try goals.remove(9u64)) is .Err(.UnknownGoal(9u64))
+    assert goals.len() == 3u64
+}
+
+test "a saved list reads back unchanged and keeps numbering" {
+    let goals = sample()?
+    goals.toggle(1u64)?
+    goals.remove(2u64)?
+    let restored = Goals.from_json(goals.to_json())?
+    assert restored == goals
+    assert restored.add("Méditer")? == 4u64
+}
+
+test "the save format is a plain JSON array" {
+    let goals = Goals {}
+    let _ = goals.add("Écrire \"un\" roman")?
+    assert goals.to_json() == "[{\"id\":1,\"title\":\"Écrire \\\"un\\\" roman\",\"done\":false}]"
+    assert Goals.from_json("[]")? == Goals {}
+}
+
+test "from_json refuses text that is not a goal list" {
+    assert (try Goals.from_json("")) is .Err(.CorruptSave)
+    assert (try Goals.from_json("{\"id\":1}")) is .Err(.CorruptSave)
+    assert (try Goals.from_json("[{\"id\":1,\"title\":\"Lire\"}]")) is .Err(.CorruptSave)
+}
+
+test "from_json refuses goals that break the list's rules" {
+    let twice = "[{\"id\":1,\"title\":\"Lire\",\"done\":false},{\"id\":1,\"title\":\"Courir\",\"done\":true}]"
+    assert (try Goals.from_json(twice)) is .Err(.CorruptSave)
+    assert (try Goals.from_json("[{\"id\":1,\"title\":\"  \",\"done\":false}]")) is .Err(.CorruptSave)
+    let last_id = "[{\"id\":18446744073709551615,\"title\":\"Lire\",\"done\":false}]"
+    assert (try Goals.from_json(last_id)) is .Err(.CorruptSave)
+}

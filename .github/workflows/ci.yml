@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The compiler release pinned by `toolchain` in workspace.blood, and the SHA-256 of its
+  # linux-x86_64 archive. Blood refuses to run if this version differs from the pin.
+  BLOOD_VERSION: "0.0.29"
+  BLOOD_SHA256: "9b79537d6096747979ea1d63d92a14aacd4a041ab8e1b4c6e8e74329ab421083"
+
+jobs:
+  verify:
+    name: Check, lint and test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Blood
+        run: |
+          set -euo pipefail
+          archive="blood-$BLOOD_VERSION-linux-x86_64.tar.gz"
+          curl -fsSL --proto '=https' --tlsv1.2 --retry 3 -o "$RUNNER_TEMP/$archive" \
+            "https://github.com/anomalyco/blood/releases/download/v$BLOOD_VERSION/$archive"
+          echo "$BLOOD_SHA256  $RUNNER_TEMP/$archive" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/blood"
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/blood"
+          echo "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"
+
+      - name: Check
+        run: blood check --all-errors
+
+      - name: Lint
+        run: blood lint
+
+      - name: Test
+        run: blood test

@@ -1,0 +1,11 @@
+/// Pure "Objectifs 2027" app: the goal list, its save format, and the island that shows it.
+/// `caps: []` and no `ffi`, so the same code renders the static page and runs in the browser.
+Package {
+    name: "objectifs"
+    src: "."
+    caps: []
+    test_caps: []
+    deps: [
+        Dep { name: "web", source: .Git { url: "https://github.com/anomalyco/blood-web.git", rev: "98c9d05c78384852852ad37d87c95b8115143d75", path: "pkg/web" } }
+    ]
+}

@@ -1,0 +1,94 @@
+/// Goal list model: pure data and operations, with no view or browser concerns.
+namespace objectifs
+
+/// One goal for the year.
+@derive(Eq, Show, std.Json)
+pub struct Goal {
+    pub id: u64
+    pub title: str
+    pub done: bool
+}
+
+/// Why an action on the goal list was refused.
+@derive(Copy, Eq, Show)
+pub enum Error {
+    /// The title was empty once trimmed.
+    BlankTitle
+    /// No goal has this id (for example, it was removed just before).
+    UnknownGoal(u64)
+    /// The list saved on this device could not be read back.
+    CorruptSave
+    /// The saved list has not been read back yet, so a change now could overwrite it.
+    StillLoading
+}
+
+/// The message shown to the person using the app.
+pub fn Error.message(e: Error) -> str {
+    match e {
+        .BlankTitle => "Écris d'abord ton objectif.",
+        .UnknownGoal(_) => "Cet objectif n'existe plus.",
+        .CorruptSave => "La sauvegarde de cet appareil est illisible : la liste repart de zéro.",
+        .StillLoading => "La liste est encore en cours de chargement.",
+    }
+}
+
+/// The goals in the order they were added. Ids are unique, and titles are trimmed and non-empty.
+@derive(Eq, Show, Default)
+pub struct Goals {
+    priv items: Vec<Goal> = []
+    priv next_id: u64 = 1u64
+}
+
+/// Builds a list from stored goals, or `Error.CorruptSave` if they break the list's rules.
+pub fn Goals.from_vec(move items: Vec<Goal>) -> Goals fails { Error } {
+    let seen = Set.new<u64>()
+    let next_id: u64 = 1u64
+    for i in 0..items.len() {
+        let id = items[i].id
+        if id == std.u64.MAX || items[i].title.trim().is_empty() || !seen.insert(id) {
+            fail .CorruptSave
+        }
+        if id >= next_id { next_id = id + 1u64 }
+    }
+    Goals { items: move items, next_id }
+}
+
+pub fn Goals.items(g: Goals) -> [Goal] { g.items.view_of() }
+
+pub fn Goals.len(g: Goals) -> u64 { g.items.len() }
+
+pub fn Goals.done_count(g: Goals) -> u64 {
+    let done: u64 = 0u64
+    for i in 0..g.items.len() {
+        if g.items[i].done { done += 1u64 }
+    }
+    done
+}
+
+/// Appends a goal named `title` (trimmed) and returns its id.
+pub fn Goals.add(mut g: Goals, title: str) -> u64 fails { Error } {
+    let trimmed = title.trim()
+    if trimmed.is_empty() { fail .BlankTitle }
+    let id = g.next_id
+    g.next_id += 1u64
+    g.items.push(Goal { id, title: trimmed.clone(), done: false })
+    id
+}
+
+/// Checks the goal `id` if it was open, or reopens it if it was checked.
+pub fn Goals.toggle(mut g: Goals, id: u64) fails { Error } {
+    let i = g.index_of(id)?
+    g.items[i].done = !g.items[i].done
+}
+
+pub fn Goals.remove(mut g: Goals, id: u64) fails { Error } {
+    let i = g.index_of(id)?
+    let _ = g.items.remove(i) catch { NotFound => fail .UnknownGoal(id) }
+}
+
+priv fn Goals.index_of(g: Goals, id: u64) -> u64 fails { Error } {
+    for i in 0..g.items.len() {
+        if g.items[i].id == id { return i }
+    }
+    fail .UnknownGoal(id)
+}

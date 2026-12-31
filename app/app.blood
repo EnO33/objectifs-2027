@@ -1,0 +1,147 @@
+/// "Objectifs 2027" island: state, messages, update, and view.
+/// The same `draw` renders the static page at build time and the live page in the browser.
+namespace objectifs
+
+@derive(Eq, Show, Default)
+pub struct State {
+    pub goals: Goals = Goals {}
+    /// Mirrors the text typed in the new goal field.
+    pub draft: str = ""
+    /// False until the saved list has been read back. The form stays disabled until then, so
+    /// the static page never takes input that the restore would overwrite.
+    pub ready: bool = false
+    /// The last refused action, shown until the next accepted one.
+    pub problem: Option<Error> = .None
+}
+
+pub enum Msg {
+    /// The saved list as read from the device, or `.None` if nothing was saved yet.
+    Restored(Option<str>)
+    Draft(str)
+    Add(web.Form)
+    Toggle(u64)
+    Remove(u64)
+}
+
+pub fn on_mount(mut _s: State, _env: web.Env, mut c: web.Cmds<Msg>) {
+    c.storage_get(STORAGE_KEY)
+}
+
+pub fn listen(_s: State, mut sub: web.Subs<Msg>) {
+    sub.storage(STORAGE_KEY) { move raw => .Restored(move raw) }
+}
+
+/// Applies `msg` and returns whether the goal list changed and must be saved.
+priv fn apply(mut s: State, move msg: Msg) -> bool fails { Error } {
+    if !s.ready && !(msg is .Restored(_)) { fail .StillLoading }
+    match move msg {
+        .Restored(raw) => {
+            s.ready = true
+            if move raw is .Some(text) { s.goals = Goals.from_json(text)? }
+            false
+        },
+        .Draft(text) => {
+            s.draft = move text
+            false
+        },
+        .Add(form) => {
+            // The submitted field is what the person sees; `draft` can lag behind it while
+            // a keyboard is still composing.
+            let title = form.get("title") ?? s.draft.clone()
+            let _ = s.goals.add(title)?
+            s.draft = ""
+            true
+        },
+        .Toggle(id) => {
+            s.goals.toggle(id)?
+            true
+        },
+        .Remove(id) => {
+            s.goals.remove(id)?
+            true
+        },
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
+    match try apply(mut s, move msg) {
+        .Ok(changed) => {
+            s.problem = .None
+            if changed { c.storage_set(STORAGE_KEY, s.goals.to_json()) }
+        },
+        .Err(e) => { s.problem = .Some(e) },
+    }
+}
+
+priv fn progress_label(done: u64, total: u64) -> str {
+    if total == 0u64 { return "Aucun objectif pour l'instant" }
+    if done == total { return "${done} sur ${total} : tout est atteint !" }
+    let plural = if done > 1u64 { "s" } else { "" }
+    "${done} sur ${total} atteint${plural}"
+}
+
+priv fn draw_summary(s: State, mut v: web.View<Msg>) {
+    let total = s.goals.len()
+    let done = s.goals.done_count()
+    v.cls("header", "summary") { v =>
+        v.cls_text("h1", "summary__title", "Objectifs 2027")
+        let label = if s.ready { progress_label(done, total) } else { "Chargement…" }
+        v.cls_text("p", "summary__count", label)
+        v.el("progress", class: "summary__bar", label: "Progression") { v =>
+            v.attr("max", "${std.num.max(total, 1u64)}")
+            v.attr("value", "${done}")
+        }
+    }
+}
+
+priv fn draw_composer(s: State, mut v: web.View<Msg>) {
+    v.form("add", "#", { move form => .Add(move form) }) { v =>
+        v.class("composer")
+        v.field("title", "Nouvel objectif", s.draft,
+            class: "composer__input",
+            placeholder: "Nouvel objectif…",
+            autocomplete: "off",
+            disabled: !s.ready,
+            attrs: [("enterkeyhint", "done"), ("maxlength", "120")],
+        ) { move text => .Draft(move text) }
+        v.submit("Ajouter", class: "composer__add", disabled: !s.ready)
+    }
+}
+
+priv fn draw_goal(goal: Goal, mut v: web.View<Msg>) {
+    let id = goal.id
+    let key = "goal-${id}"
+    let class = if goal.done { "goal is-done" } else { "goal" }
+    let remove_label = "Supprimer « ${goal.title} »"
+    v.li(key: key, class: class) { v =>
+        v.cls("label", "goal__label") { v =>
+            v.checkbox("done", "", goal.done) { _checked => .Toggle(id) }
+            v.cls_text("span", "goal__title", goal.title)
+        }
+        v.button("remove", "×", .Remove(id), class: "goal__remove", label: remove_label)
+    }
+}
+
+pub fn draw(s: State, mut v: web.View<Msg>) {
+    v.cls("main", "app") { v =>
+        draw_summary(s, mut v)
+        draw_composer(s, mut v)
+        // Always present, so screen readers announce a problem as soon as its text appears.
+        v.p(class: "notice", role: "alert", hidden: s.problem.is_none()) { v =>
+            if s.problem is .Some(e) { v.text(e.message()) }
+        }
+        let goals = s.goals.items()
+        v.cls("ul", "goals") { v =>
+            for i in 0..goals.len() {
+                draw_goal(goals[i], mut v)
+            }
+        }
+        v.p(class: "empty", hidden: !s.ready || !goals.is_empty()) { v =>
+            v.text("Ajoute ton premier objectif pour 2027.")
+        }
+    }
+}
+
+pub fn app() -> web.App<State, Msg> {
+    web.App.new("objectifs", draw, on).on_mount(on_mount).listen(listen)
+}
